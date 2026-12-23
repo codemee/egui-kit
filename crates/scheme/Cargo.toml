@@ -1,0 +1,11 @@
+[package]
+name = "egui-kit-scheme"
+description = "Color schemes for egui applications"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+egui.workspace = true
+egui-kit-tr.workspace = true
