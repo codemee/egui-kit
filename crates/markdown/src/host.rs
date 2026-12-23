@@ -19,6 +19,8 @@ pub struct Host {
     pub cjk_font: fn() -> Option<&'static [u8]>,
     /// 可不可以讀這個圖片檔；雲端硬碟尚未下載的檔案回 `false`，預覽就不會觸發下載。
     pub can_read: fn(&std::path::Path) -> bool,
+    /// 點了網頁、信箱等連結。內容可能來自不可信的文件，要放行哪些協定由應用程式決定。
+    pub open_url: fn(&egui::Context, &str),
 }
 
 impl Default for Host {
@@ -36,6 +38,7 @@ impl Default for Host {
             default_font_name: || None,
             cjk_font: || None,
             can_read: |_| true,
+            open_url: |ctx, url| ctx.open_url(egui::OpenUrl::new_tab(url)),
         }
     }
 }
@@ -85,4 +88,8 @@ pub(crate) fn cjk_font() -> Option<&'static [u8]> {
 
 pub(crate) fn can_read(path: &std::path::Path) -> bool {
     (host().can_read)(path)
+}
+
+pub(crate) fn open_url(ctx: &egui::Context, url: &str) {
+    (host().open_url)(ctx, url)
 }

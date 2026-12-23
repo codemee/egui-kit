@@ -14,10 +14,10 @@ FEditor 與 mfm 共用的 egui 模組。
 ## 使用方式
 
 ```toml
-egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
-egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
-egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
-egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
+egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
+egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
+egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
+egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
 ```
 
 本機同時修改時，在應用程式的 `Cargo.toml` 暫時加上（不要提交）：
@@ -58,6 +58,7 @@ if let Some(url) = egui_kit_markdown::take_clicked_link(ui.ctx()) {
 | `button` | 圖與公式上的複製、另存按鈕 |
 | `load_font`、`default_font_name`、`cjk_font` | 圖表的字型 |
 | `can_read` | 可不可以讀某個圖片檔 |
+| `open_url` | 怎麼開網頁、信箱連結（在這裡限制可用的協定） |
 
 ## 測試
 

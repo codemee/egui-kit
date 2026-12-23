@@ -14,10 +14,10 @@ egui modules shared by FEditor and mfm.
 ## Usage
 
 ```toml
-egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
-egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
-egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
-egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.0" }
+egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
+egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
+egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
+egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.1" }
 ```
 
 To change the crates and an application together, add this to the application's `Cargo.toml` temporarily (don't commit it):
@@ -58,6 +58,7 @@ if let Some(url) = egui_kit_markdown::take_clicked_link(ui.ctx()) {
 | `button` | Copy and save buttons on diagrams and formulas |
 | `load_font`, `default_font_name`, `cjk_font` | Diagram fonts |
 | `can_read` | Whether an image file may be read |
+| `open_url` | How web and mail links are opened (restrict protocols here) |
 
 ## Tests
 

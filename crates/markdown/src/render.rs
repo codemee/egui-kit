@@ -334,6 +334,8 @@ fn markdown(
                 let r = ui.horizontal(|ui| {
                     ui.add_space(16.0);
                     ui.vertical(|ui| {
+                        // 底色撐滿到窗格右邊，和程式碼區塊一樣寬
+                        ui.set_min_width(ui.available_width());
                         ui.add_space(6.0);
                         markdown(ui, inner, base_dir, depth + 1, None);
                         ui.add_space(2.0);
@@ -852,18 +854,33 @@ const BUTTON_FRAME_PAD: f32 = 3.0;
 
 /// 兩顆按鈕（左邊複製、右邊另存）的位置，圖、獨立公式、行內公式都用同一個規則：
 /// - 右邊放得下：貼在 `rect`（圖或公式）的右上角外側，稍微往上提，跳出那一行；
-/// - 右邊放不下（圖和窗格一樣寬，或被捲動切掉一截）：放在右上角的正上方，靠右對齊，整個框在圖外面。
+/// - 右邊放不下（圖和窗格一樣寬，或被捲動切掉一截）：放在右上角的正上方，靠右對齊，整個框在圖外面；
+/// - 上面也放不下（圖在最頂端）：放進看得到的範圍裡，才不會被裁掉。
 fn corner_buttons(ui: &egui::Ui, rect: egui::Rect) -> (egui::Rect, egui::Rect) {
+    let copy = egui::Rect::from_min_size(
+        button_origin(rect, ui.clip_rect()),
+        egui::Vec2::splat(BUTTON_SIZE),
+    );
+    (copy, copy.translate(egui::vec2(BUTTON_SIZE + BUTTON_GAP, 0.0)))
+}
+
+/// `corner_buttons` 左邊那顆的左上角；`clip` 是看得到的範圍。
+fn button_origin(rect: egui::Rect, clip: egui::Rect) -> egui::Pos2 {
     let width = 2.0 * BUTTON_SIZE + BUTTON_GAP;
     let outside_x = rect.right() + 2.0 + BUTTON_FRAME_PAD;
-    let limit = ui.clip_rect().right() - 4.0 - BUTTON_FRAME_PAD;
-    let (x, y) = if outside_x + width <= limit {
-        (outside_x, rect.top() - BUTTON_SIZE - BUTTON_FRAME_PAD + 4.0)
+    let limit = clip.right() - 4.0 - BUTTON_FRAME_PAD;
+    let top = clip.top() + BUTTON_FRAME_PAD;
+    if outside_x + width <= limit {
+        let y = rect.top() - BUTTON_SIZE - BUTTON_FRAME_PAD + 4.0;
+        return egui::pos2(outside_x, y.max(top));
+    }
+    let x = rect.right().min(limit) - width;
+    let above = rect.top() - BUTTON_SIZE - BUTTON_FRAME_PAD - 1.0;
+    if above >= top {
+        egui::pos2(x, above)
     } else {
-        (rect.right().min(limit) - width, rect.top() - BUTTON_SIZE - BUTTON_FRAME_PAD - 1.0)
-    };
-    let copy = egui::Rect::from_min_size(egui::pos2(x, y), egui::Vec2::splat(BUTTON_SIZE));
-    (copy, copy.translate(egui::vec2(BUTTON_SIZE + BUTTON_GAP, 0.0)))
+        egui::pos2(x - 4.0, rect.top().max(clip.top()) + BUTTON_FRAME_PAD + 2.0)
+    }
 }
 
 /// 滑鼠移到圖上才出現的一顆按鈕。
@@ -1287,6 +1304,12 @@ fn md_table(
                 *w = MIN_COL + (*w - MIN_COL) * keep;
             }
         }
+    } else {
+        // 放得下時撐滿窗格：多出來的寬度依各欄內容的比例分配
+        let scale = 1.0 + (available - total) / widths.iter().sum::<f32>();
+        for w in &mut widths {
+            *w *= scale;
+        }
     }
     // 每個儲存格的內容寬度（欄寬扣掉留白）與它在列裡的 x 位置：位置由欄寬算好，和內容無關，
     // 所以某個儲存格的內容再怎麼超出，也不會把同一列後面的欄位擠歪，各列的欄位永遠對齊
@@ -1458,7 +1481,7 @@ fn handle_link(ui: &egui::Ui, link: egui::Response, url: &str, base_dir: Option<
     match target {
         LinkTarget::Browser => {
             if link.clicked() || link.middle_clicked() {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                crate::host::open_url(ui.ctx(), url);
             }
         }
         LinkTarget::File(_) => {
@@ -1766,6 +1789,21 @@ fn highlighted_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn corner_buttons_stay_inside_the_visible_area() {
+        let clip = egui::Rect::from_min_max(egui::pos2(0.0, 100.0), egui::pos2(300.0, 500.0));
+        // 和窗格一樣寬的圖在最頂端、捲到一半、在中間，以及右邊有空位的小圖在最頂端
+        for (left, top, width) in [(0.0, 100.0, 300.0), (0.0, 40.0, 300.0), (0.0, 250.0, 300.0), (0.0, 100.0, 50.0)] {
+            let rect = egui::Rect::from_min_size(egui::pos2(left, top), egui::vec2(width, 200.0));
+            let origin = button_origin(rect, clip);
+            let right = origin.x + 2.0 * BUTTON_SIZE + BUTTON_GAP;
+            assert!(origin.y >= clip.top() && right <= clip.right(), "{rect:?} -> {origin:?}");
+        }
+        // 上面放得下時仍放在圖的外面
+        let rect = egui::Rect::from_min_size(egui::pos2(0.0, 250.0), egui::vec2(300.0, 100.0));
+        assert!(button_origin(rect, clip).y + BUTTON_SIZE < rect.top());
+    }
 
     #[test]
     fn hits_split_the_text_and_convert_to_char_positions() {

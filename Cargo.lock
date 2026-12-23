@@ -397,7 +397,7 @@ dependencies = [
 
 [[package]]
 name = "egui-kit-markdown"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "egui",
  "egui-kit-scheme",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "egui-kit-scheme"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "egui",
  "egui-kit-tr",
@@ -428,14 +428,14 @@ dependencies = [
 
 [[package]]
 name = "egui-kit-syntax"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "egui-kit-tr",
 ]
 
 [[package]]
 name = "egui-kit-tr"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "either"
