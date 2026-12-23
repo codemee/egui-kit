@@ -1,0 +1,30 @@
+[package]
+name = "egui-kit-markdown"
+description = "Markdown preview for egui applications, with math and Mermaid diagrams"
+version.workspace = true
+edition.workspace = true
+license = "GPL-3.0-or-later"
+repository.workspace = true
+
+[dependencies]
+egui.workspace = true
+egui-kit-tr.workspace = true
+egui-kit-syntax = { path = "../syntax" }
+egui-kit-scheme = { path = "../scheme" }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
+rfd = "0.17.2"
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+pulldown-cmark = { version = "0.13.6", default-features = false }
+# Mermaid 圖：純 Rust 轉成 SVG，再用 resvg 畫成點陣圖
+merman = { version = "0.12.1", default-features = false, features = ["svg", "native-fonts", "layout-dagre", "layout-cytoscape", "core-diagrams", "diagram-journey", "diagram-timeline", "diagram-git-graph"] }
+merman-export = { version = "0.12.1", default-features = false, features = ["native-fonts"] }
+resvg = { version = "0.45.1", default-features = false, features = ["text"] }
+layout-rs = "0.1.3"
+# 數學式：RaTeX 輸出 SVG，內嵌 KaTeX 字型
+ratex-parser = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-types = "0.1.16"
+ratex-svg = { version = "0.1.16", features = ["standalone", "embed-fonts"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
