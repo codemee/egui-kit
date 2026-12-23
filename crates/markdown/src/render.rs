@@ -369,8 +369,8 @@ fn markdown(
                 }
                 ui.add_space(4.0);
             }
-            Block::Table { header, rows } => {
-                md_table(ui, header, rows, depth, i, base_dir);
+            Block::Table { header, rows, align } => {
+                md_table(ui, header, rows, align, depth, i, base_dir);
                 ui.add_space(14.0);
             }
             Block::FrontMatter(fields) => {
@@ -1229,10 +1229,30 @@ fn cell_hits(ui: &egui::Ui, spans: &[Span]) -> Vec<std::ops::Range<usize>> {
 
 /// Markdown 表格。每一欄的寬度依內容決定（放得下就不換行），整張表放不下才把比較寬的欄按比例縮窄，
 /// 超過的部分換行；再放不下就左右捲動。
+/// 表格左右留白：底色塊的邊緣不貼著文字。
+const SIDE_PAD: f32 = 8.0;
+
+/// 實際畫出的表格寬度比「欄寬總和」多出（或少掉）多少：欄寬含留白 `pad`，
+/// 畫的時候扣掉它，再加上欄距與左右兩側的留白。
+fn drawn_extra(columns: usize, spacing: f32, pad: f32) -> f32 {
+    spacing * (columns as f32 - 1.0) + 2.0 * SIDE_PAD - pad * columns as f32
+}
+
+/// 欄寬總和不到 `target` 時，多出來的寬度依各欄的比例分配。
+fn stretch(widths: &mut [f32], target: f32) {
+    let sum: f32 = widths.iter().sum();
+    if sum > 0.0 && sum < target {
+        for w in widths {
+            *w *= target / sum;
+        }
+    }
+}
+
 fn md_table(
     ui: &mut egui::Ui,
     header: &[Vec<Span>],
     rows: &[Vec<Vec<Span>>],
+    align: &[egui::Align],
     depth: usize,
     index: usize,
     base_dir: Option<&Path>,
@@ -1304,13 +1324,8 @@ fn md_table(
                 *w = MIN_COL + (*w - MIN_COL) * keep;
             }
         }
-    } else {
-        // 放得下時撐滿窗格：多出來的寬度依各欄內容的比例分配
-        let scale = 1.0 + (available - total) / widths.iter().sum::<f32>();
-        for w in &mut widths {
-            *w *= scale;
-        }
     }
+    stretch(&mut widths, available - drawn_extra(columns, spacing, PAD));
     // 每個儲存格的內容寬度（欄寬扣掉留白）與它在列裡的 x 位置：位置由欄寬算好，和內容無關，
     // 所以某個儲存格的內容再怎麼超出，也不會把同一列後面的欄位擠歪，各列的欄位永遠對齊
     let cell_widths: Vec<f32> = widths.iter().map(|w| w - PAD).collect();
@@ -1339,13 +1354,20 @@ fn md_table(
                 // 儲存格內容上下留白：格線不會貼著字
                 const CELL_PAD_Y: f32 = 4.0;
                 // 左右留白：底色塊的邊緣不貼著文字
-                const SIDE_PAD: f32 = 8.0;
                 for (c, cw) in cell_widths.iter().enumerate() {
                     let cell = cells.get(c).copied().unwrap_or(&[]);
                     let top_left = egui::pos2(origin.x + SIDE_PAD + cell_x[c], origin.y + CELL_PAD_Y);
+                    let halign = align.get(c).copied().unwrap_or(egui::Align::Min);
+                    // 靠中、靠右時，內容的基準點在欄寬中間或右緣
+                    let factor = halign.to_factor();
                     if cell.iter().any(|s| s.image.is_some() || s.math) {
                         // 有圖片的儲存格：用行內的排法（圖與字接在一起、放不下就換行），寬度固定
-                        let rect = egui::Rect::from_min_size(top_left, egui::vec2(*cw, 10_000.0));
+                        // 行內排版一律從左邊排起：靠中、靠右靠整段往右移
+                        let shift = (*cw - natural_of(ui, cell)).max(0.0) * factor;
+                        let rect = egui::Rect::from_min_size(
+                            top_left + egui::vec2(shift, 0.0),
+                            egui::vec2(*cw - shift, 10_000.0),
+                        );
                         let mut child = ui.new_child(
                             egui::UiBuilder::new()
                                 .max_rect(rect)
@@ -1355,7 +1377,10 @@ fn md_table(
                         height = height.max(child.min_rect().height());
                     } else {
                         // 自己排好字（指定換行寬度）再畫在固定的位置：不靠標籤自己決定換行的位置
-                        let galley = ui.painter().layout_job(cell_job(ui, cell, bold, *cw));
+                        let mut job = cell_job(ui, cell, bold, *cw);
+                        job.halign = halign;
+                        let galley = ui.painter().layout_job(job);
+                        let top_left = top_left + egui::vec2(*cw * factor, 0.0);
                         height = height.max(galley.size().y);
                         let body_size = egui::TextStyle::Body.resolve(ui.style()).size;
                         let chip_h = chip_height(&mono_font(ui, 0.9));
@@ -1789,6 +1814,16 @@ fn highlighted_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stretched_tables_are_drawn_exactly_as_wide_as_the_pane() {
+        for columns in [1, 2, 3, 7] {
+            let mut widths = vec![64.0; columns];
+            let extra = drawn_extra(columns, 16.0, 12.0);
+            stretch(&mut widths, 900.0 - extra);
+            assert!((widths.iter().sum::<f32>() + extra - 900.0).abs() < 0.01, "{columns}");
+        }
+    }
 
     #[test]
     fn corner_buttons_stay_inside_the_visible_area() {

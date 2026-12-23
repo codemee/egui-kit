@@ -61,6 +61,8 @@ pub enum Block {
     Table {
         header: Vec<Vec<Span>>,
         rows: Vec<Vec<Vec<Span>>>,
+        /// 各欄的對齊方式（分隔列的 `:--`、`:-:`、`--:`）；沒指定的靠左。
+        align: Vec<egui::Align>,
     },
     Rule,
     /// 獨立一行的數學式（`$$…$$`）：LaTeX 原文。
@@ -168,6 +170,7 @@ struct TableState {
     header: Vec<Vec<Span>>,
     rows: Vec<Vec<Vec<Span>>>,
     row: Vec<Vec<Span>>,
+    align: Vec<egui::Align>,
 }
 
 impl MdBuilder {
@@ -377,9 +380,20 @@ impl MdBuilder {
             Tag::Image { dest_url, .. } => {
                 self.image = Some((dest_url.to_string(), String::new()));
             }
-            Tag::Table(_) => {
+            Tag::Table(alignments) => {
                 self.flush_paragraph();
-                self.table = Some(TableState::default());
+                let align = alignments
+                    .iter()
+                    .map(|a| match a {
+                        pulldown_cmark::Alignment::Center => egui::Align::Center,
+                        pulldown_cmark::Alignment::Right => egui::Align::Max,
+                        _ => egui::Align::Min,
+                    })
+                    .collect();
+                self.table = Some(TableState {
+                    align,
+                    ..Default::default()
+                });
             }
             Tag::TableCell => self.spans.clear(),
             _ => {}
@@ -471,6 +485,7 @@ impl MdBuilder {
                     self.push_block(Block::Table {
                         header: t.header,
                         rows: t.rows,
+                        align: t.align,
                     });
                 }
             }
@@ -637,6 +652,16 @@ fn first_url(srcset: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_column_alignment_is_kept() {
+        let blocks = parse_markdown("|a|b|c|d|\n|---|:--|:-:|--:|\n|1|2|3|4|\n");
+        let Some(Block::Table { align, .. }) = blocks.first() else {
+            panic!("{blocks:?}")
+        };
+        use egui::Align::{Center, Max, Min};
+        assert_eq!(align, &[Min, Min, Center, Max]);
+    }
 
     #[test]
     fn html_sizes_accept_plain_and_px_numbers_only() {
