@@ -40,6 +40,87 @@ pub enum State {
     InterpStr(char),
     /// 在字串的內嵌運算式 `${ … }` 裡，運算式還沒結束（記錄所屬字串的結尾引號）。
     InterpExpr(char),
+    /// HTML：在 `<script …>`／`<style …>` 標籤裡，標籤還沒結束（記錄內容的語言，`None` 表示當成標記）。
+    EmbedTag(Option<Embed>),
+    /// HTML：在內嵌的 CSS／JavaScript／JSON 裡（記錄語言，以及那個語言自己的跨行狀態）。
+    Embedded(Embed, Carry),
+}
+
+/// HTML 裡內嵌的語言。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Embed {
+    Css,
+    Js,
+    Json,
+}
+
+impl Embed {
+    /// 跟獨立的檔案用同一個語言，使用者自訂的優先。
+    fn language(self) -> &'static Language {
+        match self {
+            Embed::Css => language_for_name("x.css").unwrap_or(&CSS),
+            Embed::Js => language_for_name("x.js").unwrap_or(&JAVASCRIPT),
+            Embed::Json => language_for_name("x.json").unwrap_or(&JSON),
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            Embed::Css => "style",
+            Embed::Js | Embed::Json => "script",
+        }
+    }
+
+    /// `<script type="…">` 的內容是什麼語言；樣板之類的其他內容回傳 `None`。
+    fn for_script_type(value: &str) -> Option<Self> {
+        let value = value.trim().to_ascii_lowercase();
+        let mime = value.split(';').next().unwrap_or("").trim_end();
+        match mime {
+            "" | "module" | "text/babel" | "text/jsx" | "text/typescript" => Some(Embed::Js),
+            "importmap" | "speculationrules" => Some(Embed::Json),
+            m if m.ends_with("javascript") || m.ends_with("ecmascript") => Some(Embed::Js),
+            m if m.ends_with("/json") || m.ends_with("+json") => Some(Embed::Json),
+            _ => None,
+        }
+    }
+}
+
+/// 內嵌語言自己的跨行狀態，意義同 [`State`] 的同名項目。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Carry {
+    Normal,
+    Block,
+    Triple(char),
+    Backtick,
+    InterpStr(char),
+    InterpExpr(char),
+}
+
+impl From<State> for Carry {
+    fn from(state: State) -> Self {
+        match state {
+            // 內嵌的語言不會再內嵌別的語言
+            State::Normal | State::EmbedTag(_) | State::Embedded(..) => Carry::Normal,
+            State::Block => Carry::Block,
+            State::Triple(q) => Carry::Triple(q),
+            State::Backtick => Carry::Backtick,
+            State::InterpStr(d) => Carry::InterpStr(d),
+            State::InterpExpr(d) => Carry::InterpExpr(d),
+        }
+    }
+}
+
+impl From<Carry> for State {
+    fn from(carry: Carry) -> Self {
+        match carry {
+            Carry::Normal => State::Normal,
+            Carry::Block => State::Block,
+            Carry::Triple(q) => State::Triple(q),
+            Carry::Backtick => State::Backtick,
+            Carry::InterpStr(d) => State::InterpStr(d),
+            Carry::InterpExpr(d) => State::InterpExpr(d),
+        }
+    }
 }
 
 /// 字串裡的內嵌運算式：`${x}`、`{x}`（f-string）、`#{x}`。
@@ -84,6 +165,7 @@ enum Mode {
     /// HTML／XML。
     Markup,
     Markdown,
+    Css,
 }
 
 /// 這個語言怎麼決定縮排（Enter 自動縮排、排列格式用）。
@@ -152,6 +234,8 @@ pub struct Language {
     case_insensitive: bool,
     /// 字串裡的內嵌運算式；`None` 表示字串整個當成字串色。
     interp: Option<Interp>,
+    /// 標記語言：`<script>`、`<style>` 的內容用 JavaScript、CSS 上色。
+    embeds: bool,
 }
 
 const fn lang(name: &'static str) -> Language {
@@ -172,6 +256,7 @@ const fn lang(name: &'static str) -> Language {
         config: false,
         case_insensitive: false,
         interp: None,
+        embeds: false,
     }
 }
 
@@ -499,6 +584,7 @@ static SQL: Language = Language {
 };
 
 static CSS: Language = Language {
+    mode: Mode::Css,
     block: SLASH_BLOCK,
     keywords: &["important"],
     indent: IndentStyle::Brace,
@@ -530,6 +616,14 @@ static CONFIG: Language = Language {
 };
 
 static MARKUP: Language = Language {
+    mode: Mode::Markup,
+    block: Some(("<!--", "-->")),
+    embeds: true,
+    ..lang("HTML/XML")
+};
+
+/// XML 的 `<style>` 不一定是 CSS（例如 Android 資源檔、XAML），不處理內嵌的語言。
+static XML: Language = Language {
     mode: Mode::Markup,
     block: Some(("<!--", "-->")),
     ..lang("HTML/XML")
@@ -967,7 +1061,8 @@ pub fn language_for_name(name: &str) -> Option<&'static Language> {
         _ if is_dotenv_variant(&name) => &CONFIG,
         // direnv 的 .envrc 是 shell 腳本
         "envrc" => &SHELL,
-        "html" | "htm" | "xml" | "svg" | "xaml" | "vue" => &MARKUP,
+        "html" | "htm" | "svg" | "vue" => &MARKUP,
+        "xml" | "xaml" => &XML,
         "md" | "markdown" => &MARKDOWN,
         _ => return None,
     })
@@ -1175,10 +1270,16 @@ fn highlight_chars(
                 return (out, State::Backtick);
             }
         },
+        State::EmbedTag(_) | State::Embedded(..) => {
+            if !lang.embeds {
+                state = State::Normal; // 換了語言
+            }
+        }
     }
 
     match lang.mode {
-        Mode::Markup => return highlight_markup(lang, chars, i, out),
+        Mode::Markup => return highlight_markup(lang, chars, i, state, out),
+        Mode::Css => return highlight_css(lang, chars, i, out),
         Mode::Markdown => return (highlight_markdown(chars), State::Normal),
         Mode::Code => {}
     }
@@ -1368,14 +1469,117 @@ fn scan_string(chars: &[char], from: usize, quote: char) -> (usize, bool) {
     (chars.len(), false)
 }
 
+/// 標籤裡的屬性值（字串）與屬性名稱（函式色），從 `j` 掃到 `>`；回傳 `>` 的位置，沒找到就是行尾。
+/// `embed` 是 `<script>`／`<style>` 內容的語言，`<script>` 遇到 `type` 屬性會改掉它。
+fn scan_attributes(
+    chars: &[char],
+    mut j: usize,
+    embed: &mut Option<Embed>,
+    out: &mut Vec<(Range<usize>, Kind)>,
+) -> usize {
+    while j < chars.len() && chars[j] != '>' {
+        if chars[j] == '"' || chars[j] == '\'' {
+            let (end, _) = scan_string(chars, j + 1, chars[j]);
+            out.push((j..end, Kind::String));
+            j = end;
+        } else if is_ident_start(chars[j]) {
+            let s = j;
+            while j < chars.len() && (is_ident(chars[j]) || matches!(chars[j], '-' | ':')) {
+                j += 1;
+            }
+            out.push((s..j, Kind::Function));
+            if *embed != Some(Embed::Css)
+                && word_is(&chars[s..j], "type")
+                && let Some(value) = attribute_value(chars, j)
+            {
+                *embed = Embed::for_script_type(&value);
+            }
+        } else {
+            j += 1;
+        }
+    }
+    j
+}
+
+/// 屬性名稱後面（`i`）的 `= 值`，引號可有可無。
+fn attribute_value(chars: &[char], i: usize) -> Option<String> {
+    let mut rest = chars[i..].iter().copied().skip_while(|c| c.is_whitespace());
+    if rest.next() != Some('=') {
+        return None;
+    }
+    let mut rest = rest.skip_while(|c| c.is_whitespace()).peekable();
+    Some(match rest.peek().copied() {
+        Some(q @ ('"' | '\'')) => rest.skip(1).take_while(|c| *c != q).collect(),
+        _ => rest
+            .take_while(|c| !c.is_whitespace() && *c != '>')
+            .collect(),
+    })
+}
+
+/// 不分大小寫比對。
+fn word_is(chars: &[char], word: &str) -> bool {
+    chars.len() == word.len()
+        && chars
+            .iter()
+            .zip(word.chars())
+            .all(|(a, b)| a.eq_ignore_ascii_case(&b))
+}
+
+/// 找 `</tag`（不分大小寫）。HTML 規定不管在字串還是註解裡，遇到它就結束。
+fn find_end_tag(chars: &[char], from: usize, tag: &str) -> Option<usize> {
+    let len = tag.len();
+    (from..chars.len()).find(|&i| {
+        matches_at(chars, i, "</")
+            && chars
+                .get(i + 2..i + 2 + len)
+                .is_some_and(|w| word_is(w, tag))
+            && chars
+                .get(i + 2 + len)
+                .is_none_or(|c| c.is_whitespace() || matches!(c, '>' | '/'))
+    })
+}
+
 fn highlight_markup(
     lang: &Language,
     chars: &[char],
     mut i: usize,
+    mut state: State,
     mut out: Vec<(Range<usize>, Kind)>,
 ) -> (Vec<(Range<usize>, Kind)>, State) {
     let (open, close) = lang.block.unwrap_or(("<!--", "-->"));
-    while i < chars.len() {
+    loop {
+        match state {
+            State::EmbedTag(mut embed) => {
+                let j = scan_attributes(chars, i, &mut embed, &mut out);
+                if j >= chars.len() {
+                    return (out, State::EmbedTag(embed));
+                }
+                out.push((j..j + 1, Kind::Keyword));
+                // `<script … />`（SVG、Vue）沒有內容
+                let empty = j > 0 && chars[j - 1] == '/';
+                state = match embed {
+                    Some(e) if !empty => State::Embedded(e, Carry::Normal),
+                    _ => State::Normal,
+                };
+                i = j + 1;
+                continue;
+            }
+            State::Embedded(embed, carry) => {
+                let end = find_end_tag(chars, i, embed.tag());
+                let body = &chars[i..end.unwrap_or(chars.len())];
+                let (spans, next) = highlight_chars(embed.language(), body, carry.into());
+                out.extend(spans.into_iter().map(|(r, k)| (r.start + i..r.end + i, k)));
+                match end {
+                    Some(p) => i = p,
+                    None => return (out, State::Embedded(embed, next.into())),
+                }
+                state = State::Normal;
+            }
+            _ => {}
+        }
+        if i >= chars.len() {
+            return (out, State::Normal);
+        }
         if matches_at(chars, i, open) {
             match find_from(chars, i + open.chars().count(), close) {
                 Some(p) => {
@@ -1404,22 +1608,17 @@ fn highlight_markup(
                 j += 1;
             }
             out.push((i..j, Kind::Keyword));
-            // 標籤內：屬性值（字串）、屬性名稱（函式色），直到 >
-            while j < chars.len() && chars[j] != '>' {
-                if chars[j] == '"' || chars[j] == '\'' {
-                    let (end, _) = scan_string(chars, j + 1, chars[j]);
-                    out.push((j..end, Kind::String));
-                    j = end;
-                } else if is_ident_start(chars[j]) {
-                    let s = j;
-                    while j < chars.len() && (is_ident(chars[j]) || matches!(chars[j], '-' | ':')) {
-                        j += 1;
-                    }
-                    out.push((s..j, Kind::Function));
-                } else {
-                    j += 1;
+            if lang.embeds {
+                let embed = [Embed::Css, Embed::Js]
+                    .into_iter()
+                    .find(|e| word_is(&chars[i + 1..j], e.tag()));
+                if embed.is_some() {
+                    state = State::EmbedTag(embed);
+                    i = j;
+                    continue;
                 }
             }
+            j = scan_attributes(chars, j, &mut None, &mut out);
             if j < chars.len() {
                 out.push((j..j + 1, Kind::Keyword));
                 j += 1;
@@ -1429,9 +1628,211 @@ fn highlight_markup(
         }
         i += 1;
     }
-    (out, State::Normal)
 }
 
+/// CSS 裡一段敘述（到 `{`、`;`、`}` 或行尾）是什麼。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CssPart {
+    /// 後面接著 `{`。
+    Selector,
+    /// 到行尾還看不出來：可能是分行寫的選擇器，也可能是上一行的值還沒寫完。
+    Unsure,
+    /// 屬性名稱，到這個位置為止。
+    Property(usize),
+    Value,
+}
+
+/// 用來分辨 `a:hover` 與 `color:red`、分行寫的選擇器與值。
+const HTML_TAGS: &[&str] = &[
+    "a", "article", "aside", "body", "button", "code", "dd", "details", "div", "dl", "dt", "em",
+    "fieldset", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
+    "html", "iframe", "img", "input", "label", "li", "main", "nav", "ol", "option", "p", "pre",
+    "section", "select", "span", "strong", "summary", "svg", "table", "tbody", "td", "textarea",
+    "tfoot", "th", "thead", "tr", "ul", "video",
+];
+
+/// 從 `i` 開始的 CSS 名稱（可以有 `-`，也包含 SCSS 的 `$變數`）的結尾；不是名稱就回傳 `i`。
+fn css_name_end(chars: &[char], i: usize) -> usize {
+    let lead = chars[i..]
+        .iter()
+        .take_while(|c| matches!(c, '-' | '$'))
+        .count();
+    match chars.get(i + lead) {
+        Some(c) if is_ident_start(*c) => {}
+        _ => return i,
+    }
+    chars[i..]
+        .iter()
+        .position(|c| !is_ident(*c) && !matches!(c, '-' | '$'))
+        .map_or(chars.len(), |n| i + n)
+}
+
+fn css_part(lang: &Language, chars: &[char], i: usize) -> CssPart {
+    if chars[i] == '@' {
+        return CssPart::Value;
+    }
+    let (mut j, mut depth) = (i, 0usize);
+    let end = loop {
+        let Some(&c) = chars.get(j) else { break None };
+        if let Some((open, close)) = lang.block
+            && matches_at(chars, j, open)
+        {
+            let from = j + open.chars().count();
+            j = find_from(chars, from, close).map_or(chars.len(), |p| p + close.chars().count());
+            continue;
+        }
+        match c {
+            '"' | '\'' => {
+                j = scan_string(chars, j + 1, c).0;
+                continue;
+            }
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            '{' | '}' | ';' if depth == 0 => break Some(c),
+            _ => {}
+        }
+        j += 1;
+    };
+    if end == Some('{') {
+        return CssPart::Selector;
+    }
+    let name_end = css_name_end(chars, i);
+    let colon = name_end
+        + chars[name_end..]
+            .iter()
+            .take_while(|c| c.is_whitespace())
+            .count();
+    if name_end > i && chars.get(colon) == Some(&':') && chars.get(colon + 1) != Some(&':') {
+        let spaced = chars.get(colon + 1).is_none_or(|c| c.is_whitespace());
+        let is_tag = HTML_TAGS.iter().any(|t| word_is(&chars[i..name_end], t));
+        if end.is_some() || spaced || !is_tag {
+            return CssPart::Property(name_end);
+        }
+    }
+    match end {
+        None => CssPart::Unsure,
+        Some(_) => CssPart::Value,
+    }
+}
+
+/// CSS：屬性名稱（函式色）、選擇器的類別與 id（型別色）、標籤與 `@規則`（關鍵字色）、數值與色碼。
+fn highlight_css(
+    lang: &Language,
+    chars: &[char],
+    mut i: usize,
+    mut out: Vec<(Range<usize>, Kind)>,
+) -> (Vec<(Range<usize>, Kind)>, State) {
+    let mut part = None;
+    while i < chars.len() {
+        let c = chars[i];
+        if let Some((open, close)) = lang.block
+            && matches_at(chars, i, open)
+        {
+            let Some(p) = find_from(chars, i + open.chars().count(), close) else {
+                out.push((i..chars.len(), Kind::Comment));
+                return (out, State::Block);
+            };
+            let end = p + close.chars().count();
+            out.push((i..end, Kind::Comment));
+            i = end;
+            continue;
+        }
+        if matches!(c, '{' | '}' | ';') {
+            part = None;
+            i += 1;
+            continue;
+        }
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        let now = *part.get_or_insert_with(|| css_part(lang, chars, i));
+        if let CssPart::Property(end) = now {
+            out.push((i..end, Kind::Function));
+            part = Some(CssPart::Value);
+            i = end;
+            continue;
+        }
+        if lang.quotes.contains(&c) {
+            let (end, _) = scan_string(chars, i + 1, c);
+            out.push((i..end, Kind::String));
+            i = end;
+            continue;
+        }
+        if matches!(c, '@' | '.' | '#') {
+            let name_end = css_name_end(chars, i + 1);
+            // 色碼：#fff、#1a2b3c
+            let hex_end = i
+                + 1
+                + chars[i + 1..]
+                    .iter()
+                    .take_while(|c| is_ident(**c) || **c == '-')
+                    .count();
+            let is_hex = c == '#'
+                && now != CssPart::Selector
+                && matches!(hex_end - i, 4 | 5 | 7 | 9)
+                && chars[i + 1..hex_end].iter().all(char::is_ascii_hexdigit);
+            if is_hex {
+                out.push((i..hex_end, Kind::Number));
+                i = hex_end;
+                continue;
+            }
+            if name_end > i + 1 && (c == '@' || now != CssPart::Value) {
+                let kind = if c == '@' { Kind::Keyword } else { Kind::Type };
+                out.push((i..name_end, kind));
+                i = name_end;
+                continue;
+            }
+        }
+        if c.is_ascii_digit() {
+            let mut j = i + 1;
+            while j < chars.len()
+                && (chars[j].is_ascii_alphanumeric()
+                    || chars[j] == '%'
+                    || (chars[j] == '.' && chars.get(j + 1).is_some_and(char::is_ascii_digit)))
+            {
+                j += 1;
+            }
+            out.push((i..j, Kind::Number));
+            i = j;
+            continue;
+        }
+        let end = css_name_end(chars, i);
+        if end == i {
+            i += 1;
+            continue;
+        }
+        let word = &chars[i..end];
+        let before = i.checked_sub(1).map(|p| chars[p]);
+        if chars.get(end) == Some(&'(') {
+            out.push((i..end, Kind::Function));
+            i = end;
+            // 沒加引號的網址整個當成字串，裡面的 ; 和 // 都不是語法
+            if word_is(word, "url") && !matches!(chars.get(end + 1), Some('"' | '\'')) {
+                let close = find_from(chars, end + 1, ")").unwrap_or(chars.len());
+                if close > end + 1 {
+                    out.push((end + 1..close, Kind::String));
+                }
+                i = close;
+            }
+            continue;
+        }
+        let is_tag = match now {
+            CssPart::Selector => true,
+            CssPart::Unsure => HTML_TAGS.iter().any(|t| word_is(word, t)),
+            _ => false,
+        };
+        if lang.keywords.iter().any(|k| word_is(word, k)) {
+            out.push((i..end, Kind::Keyword));
+        } else if now != CssPart::Value && before == Some(':') {
+            out.push((i..end, Kind::Function));
+        } else if is_tag && before != Some('[') {
+            out.push((i..end, Kind::Keyword));
+        }
+        i = end;
+    }
+    (out, State::Normal)
+}
 fn highlight_markdown(chars: &[char]) -> Vec<(Range<usize>, Kind)> {
     let mut out = Vec::new();
     let indent = chars.iter().take_while(|c| **c == ' ').count();
@@ -1819,6 +2220,145 @@ mod tests {
         assert!(r.contains(&("<!-- c -->".into(), Kind::Comment)));
         let (_, st) = highlight_line(&MARKUP, "<!-- open", State::Normal);
         assert_eq!(st, State::Block);
+    }
+
+    /// 逐行接著分詞，回傳每一行的結果與最後的狀態。
+    fn lines(lang: &Language, text: &str) -> (Vec<Vec<(String, Kind)>>, State) {
+        let mut state = State::Normal;
+        let mut all = Vec::new();
+        for line in text.lines() {
+            let chars: Vec<char> = line.chars().collect();
+            let (spans, next) = highlight_line(lang, line, state);
+            let ordered = spans.windows(2).all(|w| w[0].0.end <= w[1].0.start);
+            assert!(ordered, "範圍要由左到右、不重疊：{line} {spans:?}");
+            all.push(
+                spans
+                    .into_iter()
+                    .map(|(r, k)| (chars[r].iter().collect(), k))
+                    .collect(),
+            );
+            state = next;
+        }
+        (all, state)
+    }
+
+    fn has(line: &[(String, Kind)], text: &str, kind: Kind) -> bool {
+        line.iter().any(|(t, k)| t == text && *k == kind)
+    }
+
+    #[test]
+    fn html_colors_embedded_css_and_javascript() {
+        let _registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        let (r, st) = lines(
+            &MARKUP,
+            "<style>\n  .box { color: #fff; }\n  /* 還沒\n  完 */ p { margin: 0 }\n</style>\n\
+             <SCRIPT>\n  const a = `x ${b}\n  y`; // </div>\n  let s = \"<p>\";</Script><b>let</b>",
+        );
+        assert_eq!(st, State::Normal);
+        assert!(has(&r[1], ".box", Kind::Type), "{r:?}");
+        assert!(has(&r[1], "color", Kind::Function), "{r:?}");
+        assert!(has(&r[1], "#fff", Kind::Number), "{r:?}");
+        assert!(has(&r[2], "/* 還沒", Kind::Comment), "{r:?}");
+        assert!(has(&r[3], "  完 */", Kind::Comment), "{r:?}");
+        assert!(has(&r[3], "margin", Kind::Function), "{r:?}");
+        assert!(has(&r[4], "</style", Kind::Keyword), "{r:?}");
+        assert!(has(&r[6], "const", Kind::Keyword), "{r:?}");
+        assert!(has(&r[7], "  y`", Kind::String), "{r:?}");
+        assert!(has(&r[7], "// </div>", Kind::Comment), "{r:?}");
+        assert!(has(&r[8], "\"<p>\"", Kind::String), "{r:?}");
+        assert!(has(&r[8], "</Script", Kind::Keyword), "{r:?}");
+        let lets = r[8].iter().filter(|(t, _)| t == "let").count();
+        assert_eq!(lets, 1, "標籤外的文字不上色：{r:?}");
+    }
+
+    #[test]
+    fn embedded_code_ends_at_the_end_tag_whatever_is_open() {
+        let _registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        for text in [
+            "<script>/* open</script>",
+            "<script>`open\n</script >",
+            "<style>/* open\n</style>",
+            "<script src='a.js'></script>",
+            "<script src='a.js' />",
+        ] {
+            assert_eq!(lines(&MARKUP, text).1, State::Normal, "{text}");
+        }
+        let (_, st) = lines(&MARKUP, "<script>\n</scripts>");
+        assert_eq!(st, State::Embedded(Embed::Js, Carry::Normal));
+    }
+
+    #[test]
+    fn script_type_decides_the_embedded_language() {
+        let _registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+        let embedded = |text: &str| match lines(&MARKUP, text).1 {
+            State::Embedded(e, _) => Some(e),
+            _ => None,
+        };
+        assert_eq!(embedded("<script type=module>"), Some(Embed::Js));
+        assert_eq!(embedded("<script type='text/javascript'>"), Some(Embed::Js));
+        assert_eq!(
+            embedded("<script type=\"application/ld+json\">"),
+            Some(Embed::Json)
+        );
+        assert_eq!(embedded("<script type=\"text/x-template\">"), None);
+        assert_eq!(embedded("<style type=\"text/css\">"), Some(Embed::Css));
+        // 屬性分行寫
+        assert_eq!(embedded("<script\n  defer\n>"), Some(Embed::Js));
+        assert_eq!(
+            embedded("<script\n  type=\"importmap\"\n>"),
+            Some(Embed::Json)
+        );
+    }
+
+    #[test]
+    fn xml_style_elements_are_not_css() {
+        let xml = language_for_name("styles.xml").unwrap();
+        let (r, st) = lines(xml, "<style name=\"A\">\n<item name=\"b\">1</item>");
+        assert_eq!(st, State::Normal);
+        assert!(has(&r[1], "<item", Kind::Keyword), "{r:?}");
+    }
+
+    #[test]
+    fn css_properties_selectors_and_values() {
+        let r = kinds(
+            &CSS,
+            "a:hover, #nav > li.on { color:red; width: calc(1.5em + 50%) }",
+        );
+        for (text, kind) in [
+            ("a", Kind::Keyword),
+            ("hover", Kind::Function),
+            ("#nav", Kind::Type),
+            ("li", Kind::Keyword),
+            (".on", Kind::Type),
+            ("color", Kind::Function),
+            ("width", Kind::Function),
+            ("calc", Kind::Function),
+            ("1.5em", Kind::Number),
+            ("50%", Kind::Number),
+        ] {
+            assert!(has(&r, text, kind), "{text} {r:?}");
+        }
+        assert!(!r.iter().any(|(t, _)| t == "red"), "{r:?}");
+        let r = kinds(&CSS, "@media (max-width: 600px) {");
+        assert!(has(&r, "@media", Kind::Keyword), "{r:?}");
+        assert!(has(&r, "600px", Kind::Number), "{r:?}");
+        let r = kinds(&CSS, "  --main-color: #1a2b3c !important;");
+        assert!(has(&r, "--main-color", Kind::Function), "{r:?}");
+        assert!(has(&r, "#1a2b3c", Kind::Number), "{r:?}");
+        assert!(has(&r, "important", Kind::Keyword), "{r:?}");
+        let r = kinds(
+            &CSS,
+            "background: url(data:image/png;base64,AA//B=) no-repeat;",
+        );
+        assert!(
+            has(&r, "data:image/png;base64,AA//B=", Kind::String),
+            "{r:?}"
+        );
+        // 分行寫的選擇器與值
+        assert!(has(&kinds(&CSS, "h1,"), "h1", Kind::Keyword));
+        assert!(has(&kinds(&CSS, "a:hover,"), "a", Kind::Keyword));
+        assert!(kinds(&CSS, "  Helvetica,").is_empty());
+        assert!(has(&kinds(&CSS, "  #fff 10%,"), "#fff", Kind::Number));
     }
 
     #[test]
