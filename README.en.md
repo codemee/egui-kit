@@ -14,10 +14,10 @@ egui modules shared by FEditor and mfm.
 ## Usage
 
 ```toml
-egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.2" }
-egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.2" }
-egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.2" }
-egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.2" }
+egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
+egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
+egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
+egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
 ```
 
 To change the crates and an application together, add this to the application's `Cargo.toml` temporarily (don't commit it):
