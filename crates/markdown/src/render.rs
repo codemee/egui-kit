@@ -1681,17 +1681,7 @@ fn show_image(ui: &mut egui::Ui, img: &SpanImage, base_dir: Option<&Path>, block
                 ui.max_rect().width()
             }
             .max(8.0);
-            let image = egui::Image::new(uri);
-            let image = match (img.width, img.height) {
-                (Some(w), Some(h)) => {
-                    let k = (avail / w).min(1.0);
-                    image.fit_to_exact_size(egui::vec2(w * k, h * k))
-                }
-                (Some(w), None) => image.fit_to_exact_size(egui::vec2(w.min(avail), 4096.0)),
-                (None, Some(h)) => image.fit_to_exact_size(egui::vec2(avail.min(4096.0), h)),
-                (None, None) => image.max_width(avail).max_height(480.0),
-            };
-            ui.add(image);
+            ui.add(sized_image(egui::Image::new(uri), img.width, img.height, avail));
         }
         None => {
             let label = if img.alt.is_empty() {
@@ -1703,6 +1693,23 @@ fn show_image(ui: &mut egui::Ui, img: &SpanImage, base_dir: Option<&Path>, block
         }
     }
 }
+
+/// 決定圖片畫多大，見 [`show_image`]。
+///
+/// 每一種情況都要自己指定大小，不能用 egui 預設的「放進剩下的空間」：文件比窗格長時，
+/// 第一個畫面以下的可用高度是 0，圖片會縮成看不見。
+fn sized_image(image: egui::Image<'_>, width: Option<f32>, height: Option<f32>, avail: f32) -> egui::Image<'_> {
+    match (width, height) {
+        (Some(w), Some(h)) => {
+            let k = (avail / w).min(1.0);
+            image.fit_to_exact_size(egui::vec2(w * k, h * k))
+        }
+        (Some(w), None) => image.fit_to_exact_size(egui::vec2(w.min(avail), 4096.0)),
+        (None, Some(h)) => image.fit_to_exact_size(egui::vec2(avail.min(4096.0), h)),
+        (None, None) => image.fit_to_original_size(1.0).max_size(egui::vec2(avail, 480.0)),
+    }
+}
+
 /// 把本機圖片檔讀進 egui 的圖片快取（只讀一次），回傳可以給 `Image` 用的位址。
 fn include_file(ctx: &egui::Context, path: &Path) -> Option<String> {
     if !crate::host::can_read(path) {
@@ -1844,6 +1851,23 @@ fn highlighted_job(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn images_keep_their_size_below_the_first_screen() {
+        let size = |width, height, source: [f32; 2], room: f32| {
+            sized_image(egui::Image::new("bytes://x.png"), width, height, 400.0)
+                .calc_size(egui::vec2(400.0, room), Some(source.into()))
+        };
+        // 剩下的高度是 0（捲動範圍裡第一個畫面以下）和還很多時，大小要一樣
+        for room in [0.0, 1000.0] {
+            assert_eq!(size(None, None, [300.0, 150.0], room), egui::vec2(300.0, 150.0), "原本的大小");
+            assert_eq!(size(None, None, [800.0, 400.0], room), egui::vec2(400.0, 200.0), "不超過版面寬度");
+            assert_eq!(size(None, None, [100.0, 960.0], room), egui::vec2(50.0, 480.0), "太高的縮小");
+            assert_eq!(size(Some(200.0), None, [300.0, 150.0], room), egui::vec2(200.0, 100.0));
+            assert_eq!(size(None, Some(75.0), [300.0, 150.0], room), egui::vec2(150.0, 75.0));
+            assert_eq!(size(Some(24.0), Some(24.0), [48.0, 48.0], room), egui::vec2(24.0, 24.0));
+        }
+    }
 
     #[test]
     fn stretched_tables_are_drawn_exactly_as_wide_as_the_pane() {
