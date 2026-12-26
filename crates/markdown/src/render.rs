@@ -903,7 +903,37 @@ fn png_bytes(image: &egui::ColorImage) -> Option<Vec<u8>> {
 }
 
 /// 跳出「另存新檔」交談窗，把內容寫進選的檔案。取消就什麼也不做；寫不進去時說明原因。
+///
+/// Linux 的交談窗由另一個程式顯示，`rfd` 只是等它的結果；在介面執行緒上等的話，視窗回不了系統的詢問，
+/// 會被當成「沒有回應」。所以 Linux 在背景執行緒等，一次只開一個交談窗。
+/// Windows 與 macOS 的交談窗自己會處理視窗事件（macOS 還規定要在主執行緒開），直接呼叫。
 fn save_as(title: &str, default_name: &str, kind: &str, ext: &str, bytes: &[u8]) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static OPEN: AtomicBool = AtomicBool::new(false);
+        /// 交談窗關掉時（含 panic）讓下一個可以開。
+        struct Closed;
+        impl Drop for Closed {
+            fn drop(&mut self) {
+                OPEN.store(false, Ordering::SeqCst);
+            }
+        }
+        if OPEN.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let [title, default_name, kind, ext] = [title, default_name, kind, ext].map(str::to_owned);
+        let bytes = bytes.to_vec();
+        std::thread::spawn(move || {
+            let _closed = Closed;
+            save_as_blocking(&title, &default_name, &kind, &ext, &bytes);
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    save_as_blocking(title, default_name, kind, ext, bytes);
+}
+
+fn save_as_blocking(title: &str, default_name: &str, kind: &str, ext: &str, bytes: &[u8]) {
     let Some(path) = rfd::FileDialog::new()
         .set_title(title)
         .set_file_name(default_name)
