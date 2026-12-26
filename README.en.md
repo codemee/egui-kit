@@ -14,10 +14,10 @@ egui modules shared by FEditor and mfm.
 ## Usage
 
 ```toml
-egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
-egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
-egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
-egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
+egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
+egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
+egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
+egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
 ```
 
 To change the crates and an application together, add this to the application's `Cargo.toml` temporarily (don't commit it):
@@ -33,6 +33,7 @@ egui-kit-markdown = { path = "../egui-kit/crates/markdown" }
 - **Translation**: call `egui_kit_tr::set_translator(your_lookup)` at startup; without it the Chinese text is shown.
 - **Translation tables**: kept in each application; check coverage against each crate's `STRINGS` list.
 - **Folders**: the crates don't decide where configuration lives; the application passes in the language and scheme folders.
+- **Built-in languages**: defined in [`crates/syntax/languages`](crates/syntax/languages) in the same format as custom language files, so any of them can be copied and edited. The format is described at `parse_language`.
 - **Language file precedence**: when `load_user_languages` gets several folders, earlier ones win.
 
 ## egui-kit-markdown

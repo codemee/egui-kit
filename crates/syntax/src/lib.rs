@@ -58,10 +58,11 @@ impl Embed {
     /// 跟獨立的檔案用同一個語言，使用者自訂的優先。
     fn language(self) -> &'static Language {
         match self {
-            Embed::Css => language_for_name("x.css").unwrap_or(&CSS),
-            Embed::Js => language_for_name("x.js").unwrap_or(&JAVASCRIPT),
-            Embed::Json => language_for_name("x.json").unwrap_or(&JSON),
+            Embed::Css => language_for_name("x.css"),
+            Embed::Js => language_for_name("x.js"),
+            Embed::Json => language_for_name("x.json"),
         }
+        .expect("這三種副檔名都有內建語言")
     }
 
     fn tag(self) -> &'static str {
@@ -224,8 +225,8 @@ pub struct Language {
     quotes: &'static [char],
     triple_quotes: bool,
     backtick_strings: bool,
-    /// Rust：單引號可能是字元常值，也可能是生命週期。
-    rust_char: bool,
+    /// 單引號只用在字元常值（`'a'`、`'\n'`），其他的單引號不是字串（Rust 的生命週期 `'a`）。
+    char_literals: bool,
     keywords: &'static [&'static str],
     /// 大寫開頭的識別字當成型別。
     capital_types: bool,
@@ -250,7 +251,7 @@ const fn lang(name: &'static str) -> Language {
         quotes: &['"', '\''],
         triple_quotes: false,
         backtick_strings: false,
-        rust_char: false,
+        char_literals: false,
         keywords: &[],
         capital_types: false,
         config: false,
@@ -260,379 +261,38 @@ const fn lang(name: &'static str) -> Language {
     }
 }
 
-const SLASH_BLOCK: Option<(&str, &str)> = Some(("/*", "*/"));
+// ── 內建語言 ─────────────────────────────────────────────────
 
-static RUST: Language = Language {
-    line_comments: &["//"],
-    block: SLASH_BLOCK,
-    quotes: &['"'],
-    rust_char: true,
-    capital_types: true,
-    keywords: &[
-        "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
-        "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move",
-        "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait",
-        "true", "type", "unsafe", "use", "where", "while",
-    ],
-    indent: IndentStyle::Brace,
-    wrap: WrapStyle::Hang,
-    trailing_comma: true,
-    ..lang("Rust")
-};
+/// 內建的語言檔：（主檔名, 內容），格式和使用者自訂的一樣（見 [`parse_language`]）。
+/// 順序就是 [`all_languages`] 的順序。
+const BUILTIN_FILES: &[(&str, &str)] = &[
+    ("rust", include_str!("../languages/rust.conf")),
+    ("c", include_str!("../languages/c.conf")),
+    ("java", include_str!("../languages/java.conf")),
+    ("javascript", include_str!("../languages/javascript.conf")),
+    ("python", include_str!("../languages/python.conf")),
+    ("go", include_str!("../languages/go.conf")),
+    ("shell", include_str!("../languages/shell.conf")),
+    ("sql", include_str!("../languages/sql.conf")),
+    ("css", include_str!("../languages/css.conf")),
+    ("lua", include_str!("../languages/lua.conf")),
+    ("json", include_str!("../languages/json.conf")),
+    ("config", include_str!("../languages/config.conf")),
+    ("html", include_str!("../languages/html.conf")),
+    ("xml", include_str!("../languages/xml.conf")),
+    ("markdown", include_str!("../languages/markdown.conf")),
+];
 
-static C_LIKE: Language = Language {
-    line_comments: &["//"],
-    block: SLASH_BLOCK,
-    capital_types: true,
-    keywords: &[
-        "auto",
-        "bool",
-        "break",
-        "case",
-        "catch",
-        "char",
-        "class",
-        "const",
-        "continue",
-        "default",
-        "delete",
-        "do",
-        "double",
-        "else",
-        "enum",
-        "explicit",
-        "extern",
-        "false",
-        "float",
-        "for",
-        "friend",
-        "goto",
-        "if",
-        "include",
-        "inline",
-        "int",
-        "long",
-        "namespace",
-        "new",
-        "nullptr",
-        "operator",
-        "private",
-        "protected",
-        "public",
-        "register",
-        "return",
-        "short",
-        "signed",
-        "sizeof",
-        "static",
-        "struct",
-        "switch",
-        "template",
-        "this",
-        "throw",
-        "true",
-        "try",
-        "typedef",
-        "typename",
-        "union",
-        "unsigned",
-        "using",
-        "virtual",
-        "void",
-        "volatile",
-        "while",
-    ],
-    indent: IndentStyle::Brace,
-    ..lang("C/C++")
-};
-
-static JAVA_LIKE: Language = Language {
-    line_comments: &["//"],
-    block: SLASH_BLOCK,
-    capital_types: true,
-    keywords: &[
-        "abstract",
-        "as",
-        "async",
-        "await",
-        "base",
-        "boolean",
-        "break",
-        "byte",
-        "case",
-        "catch",
-        "char",
-        "class",
-        "const",
-        "continue",
-        "default",
-        "do",
-        "double",
-        "else",
-        "enum",
-        "extends",
-        "false",
-        "final",
-        "finally",
-        "float",
-        "for",
-        "foreach",
-        "if",
-        "implements",
-        "import",
-        "in",
-        "instanceof",
-        "int",
-        "interface",
-        "internal",
-        "is",
-        "long",
-        "namespace",
-        "new",
-        "null",
-        "override",
-        "package",
-        "private",
-        "protected",
-        "public",
-        "return",
-        "sealed",
-        "short",
-        "static",
-        "string",
-        "super",
-        "switch",
-        "this",
-        "throw",
-        "throws",
-        "true",
-        "try",
-        "using",
-        "var",
-        "virtual",
-        "void",
-        "while",
-        "yield",
-    ],
-    indent: IndentStyle::Brace,
-    ..lang("Java/C#")
-};
-
-static JAVASCRIPT: Language = Language {
-    line_comments: &["//"],
-    block: SLASH_BLOCK,
-    backtick_strings: true,
-    capital_types: true,
-    keywords: &[
-        "async",
-        "await",
-        "break",
-        "case",
-        "catch",
-        "class",
-        "const",
-        "continue",
-        "debugger",
-        "default",
-        "delete",
-        "do",
-        "else",
-        "enum",
-        "export",
-        "extends",
-        "false",
-        "finally",
-        "for",
-        "from",
-        "function",
-        "if",
-        "implements",
-        "import",
-        "in",
-        "instanceof",
-        "interface",
-        "let",
-        "new",
-        "null",
-        "of",
-        "private",
-        "protected",
-        "public",
-        "readonly",
-        "return",
-        "static",
-        "super",
-        "switch",
-        "this",
-        "throw",
-        "true",
-        "try",
-        "type",
-        "typeof",
-        "undefined",
-        "var",
-        "void",
-        "while",
-        "with",
-        "yield",
-    ],
-    interp: Some(Interp {
-        open: "${",
-        close: "}",
-        backtick: true,
-        double: false,
-        fstring: false,
-    }),
-    indent: IndentStyle::Brace,
-    wrap: WrapStyle::Hang,
-    trailing_comma: true,
-    ..lang("JavaScript/TypeScript")
-};
-
-static PYTHON: Language = Language {
-    line_comments: &["#"],
-    triple_quotes: true,
-    capital_types: true,
-    keywords: &[
-        "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del",
-        "elif", "else", "except", "False", "finally", "for", "from", "global", "if", "import",
-        "in", "is", "lambda", "None", "nonlocal", "not", "or", "pass", "raise", "return", "True",
-        "try", "while", "with", "yield",
-    ],
-    interp: Some(Interp {
-        open: "{",
-        close: "}",
-        backtick: false,
-        double: false,
-        fstring: true,
-    }),
-    indent: IndentStyle::Python,
-    trailing_comma: true,
-    ..lang("Python")
-};
-
-static GO: Language = Language {
-    line_comments: &["//"],
-    block: SLASH_BLOCK,
-    quotes: &['"', '\''],
-    backtick_strings: true,
-    keywords: &[
-        "break",
-        "case",
-        "chan",
-        "const",
-        "continue",
-        "default",
-        "defer",
-        "else",
-        "fallthrough",
-        "false",
-        "for",
-        "func",
-        "go",
-        "goto",
-        "if",
-        "import",
-        "interface",
-        "map",
-        "nil",
-        "package",
-        "range",
-        "return",
-        "select",
-        "struct",
-        "switch",
-        "true",
-        "type",
-        "var",
-    ],
-    capital_types: true,
-    indent: IndentStyle::Brace,
-    wrap: WrapStyle::Hang,
-    trailing_comma: true,
-    ..lang("Go")
-};
-
-static SHELL: Language = Language {
-    line_comments: &["#"],
-    keywords: &[
-        "case", "do", "done", "elif", "else", "esac", "export", "fi", "for", "function", "if",
-        "in", "local", "return", "then", "until", "while", "param", "foreach", "switch",
-    ],
-    interp: Some(Interp {
-        open: "${",
-        close: "}",
-        backtick: false,
-        double: true,
-        fstring: false,
-    }),
-    ..lang("Shell")
-};
-
-static SQL: Language = Language {
-    line_comments: &["--"],
-    block: SLASH_BLOCK,
-    case_insensitive: true,
-    keywords: &[
-        "add", "all", "alter", "and", "as", "asc", "between", "by", "case", "create", "delete",
-        "desc", "distinct", "drop", "else", "end", "exists", "from", "group", "having", "in",
-        "index", "inner", "insert", "into", "is", "join", "left", "like", "limit", "not", "null",
-        "on", "or", "order", "outer", "primary", "right", "select", "set", "table", "then",
-        "union", "unique", "update", "values", "view", "when", "where",
-    ],
-    ..lang("SQL")
-};
-
-static CSS: Language = Language {
-    mode: Mode::Css,
-    block: SLASH_BLOCK,
-    keywords: &["important"],
-    indent: IndentStyle::Brace,
-    ..lang("CSS")
-};
-
-static LUA: Language = Language {
-    line_comments: &["--"],
-    block: Some(("--[[", "]]")),
-    keywords: &[
-        "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "if", "in",
-        "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while",
-    ],
-    ..lang("Lua")
-};
-
-static JSON: Language = Language {
-    quotes: &['"'],
-    keywords: &["true", "false", "null"],
-    indent: IndentStyle::Brace,
-    ..lang("JSON")
-};
-
-static CONFIG: Language = Language {
-    line_comments: &["#", ";"],
-    config: true,
-    keywords: &["true", "false", "null", "yes", "no", "on", "off"],
-    ..lang("設定檔")
-};
-
-static MARKUP: Language = Language {
-    mode: Mode::Markup,
-    block: Some(("<!--", "-->")),
-    embeds: true,
-    ..lang("HTML/XML")
-};
-
-/// XML 的 `<style>` 不一定是 CSS（例如 Android 資源檔、XAML），不處理內嵌的語言。
-static XML: Language = Language {
-    mode: Mode::Markup,
-    block: Some(("<!--", "-->")),
-    ..lang("HTML/XML")
-};
-
-static MARKDOWN: Language = Language {
-    mode: Mode::Markdown,
-    ..lang("Markdown")
-};
+/// 解析好的內建語言，順序同 [`BUILTIN_FILES`]。第一次用到時解析一次。
+static BUILTIN: std::sync::LazyLock<Vec<(Vec<String>, Language)>> =
+    std::sync::LazyLock::new(|| {
+        BUILTIN_FILES
+            .iter()
+            .map(|(stem, text)| {
+                parse_language(text).unwrap_or_else(|e| panic!("內建語言檔 {stem}.conf 有誤：{e}"))
+            })
+            .collect()
+    });
 
 // ── 使用者自訂語言 ───────────────────────────────────────────
 
@@ -699,11 +359,11 @@ fn parse_flag(key: &str, value: &str) -> Result<bool, String> {
     }
 }
 
-/// 解析一個自訂語言檔。回傳（副檔名／檔名清單（小寫）, 語言）。格式是簡單的 `key = value`：
+/// 解析一個語言檔（內建與自訂的格式相同）。回傳（副檔名／檔名清單（小寫）, 語言）。格式是簡單的 `key = value`：
 ///
 /// ```text
 /// name = PHP
-/// extensions = php, phtml          # 也可以寫完整檔名，例如 makefile
+/// extensions = php, phtml          # 也可以寫完整檔名（makefile）或檔名開頭（.env.*）
 /// line_comment = //, #
 /// block_comment = /*, */           # 開頭與結尾，以逗號分開
 /// quotes = ", '                    # 字串的引號字元
@@ -712,7 +372,9 @@ fn parse_flag(key: &str, value: &str) -> Result<bool, String> {
 /// case_insensitive = false         # 關鍵字不分大小寫（SQL）
 /// triple_quotes = false            # 三引號字串（Python）
 /// backtick_strings = false         # 反引號字串（JavaScript）
-/// mode = code                      # code／markup（HTML）／markdown／config（ini）
+/// char_literals = false            # 單引號只用在 'a' 這種字元常值，其他的不是字串（Rust）
+/// mode = code                      # code／markup（HTML）／markdown／css／config（ini）
+/// embeds = false                   # markup：<style>、<script> 的內容用 CSS、JavaScript、JSON 上色
 /// indent = brace                   # 縮排規則：none／brace（{ ( [ ）／python（行尾 :）
 /// wrap = align                     # 括號內太長要斷行時：align（對齊第一個參數）／hang（換行後縮排一層）
 /// trailing_comma = false           # hang 斷行時最後一個參數後面也加逗號
@@ -742,7 +404,12 @@ pub fn parse_language(text: &str) -> Result<(Vec<String>, Language), String> {
             "extensions" => exts.extend(
                 split_list(value)
                     .into_iter()
-                    .map(|e| e.trim_start_matches('.').to_ascii_lowercase()),
+                    .map(|e| e.to_ascii_lowercase())
+                    // 比對檔名開頭的（`.env.*`）要保留開頭的點
+                    .map(|e| match e.ends_with('*') {
+                        true => e,
+                        false => e.trim_start_matches('.').to_owned(),
+                    }),
             ),
             // 行註解符號本身可能含 # ，所以這個值不做「# 開頭是註解」的處理，用逗號／空白分隔
             "line_comment" => line_comments.extend(split_list(value)),
@@ -785,14 +452,17 @@ pub fn parse_language(text: &str) -> Result<(Vec<String>, Language), String> {
             "case_insensitive" => lang.case_insensitive = parse_flag(key, value)?,
             "triple_quotes" => lang.triple_quotes = parse_flag(key, value)?,
             "backtick_strings" => lang.backtick_strings = parse_flag(key, value)?,
+            "char_literals" => lang.char_literals = parse_flag(key, value)?,
+            "embeds" => lang.embeds = parse_flag(key, value)?,
             "mode" => match value.to_ascii_lowercase().as_str() {
                 "code" => {}
                 "markup" => lang.mode = Mode::Markup,
                 "markdown" => lang.mode = Mode::Markdown,
+                "css" => lang.mode = Mode::Css,
                 "config" => lang.config = true,
                 _ => {
                     return Err(tf!(
-                        "第 {} 行：mode 只能是 code、markup、markdown、config",
+                        "第 {} 行：mode 只能是 code、markup、markdown、css、config",
                         n + 1
                     ));
                 }
@@ -923,25 +593,9 @@ pub enum LangChoice {
 
 /// 所有可以選的語言：使用者自訂的在前，其後是內建的；名稱重複的只列第一個。
 pub fn all_languages() -> Vec<&'static Language> {
-    let builtin: [&'static Language; 14] = [
-        &RUST,
-        &C_LIKE,
-        &JAVA_LIKE,
-        &JAVASCRIPT,
-        &PYTHON,
-        &GO,
-        &SHELL,
-        &SQL,
-        &CSS,
-        &LUA,
-        &JSON,
-        &CONFIG,
-        &MARKUP,
-        &MARKDOWN,
-    ];
     let mut out: Vec<&'static Language> = Vec::new();
     let users: Vec<&'static Language> = user_languages().iter().map(|(_, l)| *l).collect();
-    for l in users.into_iter().chain(builtin) {
+    for l in users.into_iter().chain(BUILTIN.iter().map(|(_, l)| l)) {
         if !out.iter().any(|o| o.name == l.name) {
             out.push(l);
         }
@@ -1024,48 +678,32 @@ pub fn is_dotenv_variant(name: &str) -> bool {
     name.starts_with(".env.")
 }
 
-/// 依檔名（不含資料夾）選語言。
+/// 依檔名（不含資料夾）選語言。使用者自訂的優先。
 pub fn language_for_name(name: &str) -> Option<&'static Language> {
     let name = name.to_ascii_lowercase();
-    let ext = name.rsplit_once('.').map_or(name.as_str(), |(_, e)| e);
-    {
-        // 副檔名或完整檔名（例如 makefile）都可以
-        let users = user_languages();
-        if let Some((_, lang)) = users
-            .iter()
-            .find(|(exts, _)| exts.iter().any(|e| e == ext || *e == name))
-        {
-            return Some(*lang);
-        }
-    }
-    Some(match ext {
-        "rs" => &RUST,
-        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "ino" => &C_LIKE,
-        "java" | "cs" | "kt" | "kts" | "scala" | "dart" | "swift" => &JAVA_LIKE,
-        "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "slint" => &JAVASCRIPT,
-        "py" | "pyw" => &PYTHON,
-        "go" => &GO,
-        "sh" | "bash" | "zsh" | "ps1" | "psm1" | "bat" | "cmd" => &SHELL,
-        // 沒有副檔名的 shell 設定檔：.zshrc、.bashrc、.profile 等（有沒有開頭的點都算）
-        "zshrc" | "zshenv" | "zprofile" | "zlogin" | "zlogout" | "bashrc" | "bash_profile"
-        | "bash_login" | "bash_logout" | "bash_aliases" | "profile" | "kshrc" => &SHELL,
-        "sql" => &SQL,
-        "css" | "scss" | "less" => &CSS,
-        "lua" => &LUA,
-        "json" | "jsonc" => &JSON,
-        "toml" | "ini" | "cfg" | "conf" | "yml" | "yaml" | "properties" | "gitignore" => &CONFIG,
-        // `KEY=value` 加 `#` 註解的同一類：.env 與其他以點開頭、沒有副檔名的設定檔
-        "env" | "flaskenv" | "editorconfig" | "gitconfig" | "gitattributes" | "gitmodules"
-        | "dockerignore" | "npmrc" => &CONFIG,
-        // .env.local、.env.production、.env.example：副檔名是環境名稱，要看檔名開頭
-        _ if is_dotenv_variant(&name) => &CONFIG,
-        // direnv 的 .envrc 是 shell 腳本
-        "envrc" => &SHELL,
-        "html" | "htm" | "svg" | "vue" => &MARKUP,
-        "xml" | "xaml" => &XML,
-        "md" | "markdown" => &MARKDOWN,
-        _ => return None,
-    })
+    let user = pick(
+        user_languages().iter().map(|(e, l)| (e.as_slice(), *l)),
+        &name,
+    );
+    user.or_else(|| pick(BUILTIN.iter().map(|(e, l)| (e.as_slice(), l)), &name))
+}
+
+/// 從一組語言裡挑符合檔名（小寫）的：先比副檔名與完整檔名，都沒有才比 `.env.*` 這種開頭。
+fn pick<'a>(
+    langs: impl Iterator<Item = (&'a [String], &'static Language)> + Clone,
+    name: &str,
+) -> Option<&'static Language> {
+    let ext = name.rsplit_once('.').map_or(name, |(_, e)| e);
+    let exact = |e: &String| e == ext || e == name;
+    let prefix = |e: &String| {
+        e.strip_suffix('*')
+            .is_some_and(|p| !p.is_empty() && name.starts_with(p))
+    };
+    langs
+        .clone()
+        .find(|(exts, _)| exts.iter().any(exact))
+        .or_else(|| langs.clone().find(|(exts, _)| exts.iter().any(prefix)))
+        .map(|(_, lang)| lang)
 }
 
 fn is_ident_start(c: char) -> bool {
@@ -1369,7 +1007,7 @@ fn highlight_chars(
                 }
             }
         }
-        if lang.rust_char && c == '\'' {
+        if lang.char_literals && c == '\'' {
             // 字元常值 'a'、'\n'；其他（'a、'static）是生命週期
             let end = if chars.get(i + 1) == Some(&'\\') {
                 (i + 2..(i + 8).min(chars.len()))
@@ -1401,7 +1039,7 @@ fn highlight_chars(
             }
             continue;
         }
-        if !lang.rust_char && lang.quotes.contains(&c) || lang.rust_char && c == '"' {
+        if lang.quotes.contains(&c) {
             let (end, _) = scan_string(chars, i + 1, c);
             out.push((i..end, Kind::String));
             i = end;
@@ -1890,7 +1528,7 @@ pub const STRINGS: &[&str] = &[
     "第 {} 行：block_comment 要寫「開頭, 結尾」兩項",
     "第 {} 行：indent 只能是 none、brace、python",
     "第 {} 行：interpolation 要寫「開頭, 結尾」兩項，例如 {}",
-    "第 {} 行：mode 只能是 code、markup、markdown、config",
+    "第 {} 行：mode 只能是 code、markup、markdown、css、config",
     "第 {} 行：wrap 只能是 align、hang",
     "無法讀取語言檔 {label}",
     "語言檔 {label} 有誤，已略過：{e}",
@@ -1900,6 +1538,63 @@ pub const STRINGS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 內建的語言，不受使用者語言影響。
+    fn builtin(stem: &str) -> &'static Language {
+        let i = BUILTIN_FILES.iter().position(|(s, _)| *s == stem);
+        &BUILTIN[i.expect(stem)].1
+    }
+
+    /// `languages/` 的檔案都有列進來、都能解析，副檔名也不互相搶。
+    #[test]
+    fn builtin_files_are_complete_and_do_not_overlap() {
+        assert_eq!(BUILTIN.len(), BUILTIN_FILES.len());
+        let on_disk = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/languages"))
+            .unwrap()
+            .count();
+        assert_eq!(
+            on_disk,
+            BUILTIN_FILES.len(),
+            "languages/ 裡有沒列進來的檔案"
+        );
+        let mut exts: Vec<&String> = BUILTIN.iter().flat_map(|(e, _)| e).collect();
+        let total = exts.len();
+        exts.sort();
+        exts.dedup();
+        assert_eq!(exts.len(), total, "同一個副檔名不能屬於兩種內建語言");
+    }
+
+    #[test]
+    fn extensions_can_match_the_start_of_a_file_name() {
+        let (exts, _) = parse_language("name = A\nextensions = .x, .Env.*, *").unwrap();
+        assert_eq!(exts, vec!["x", ".env.*", "*"]);
+        let langs = [(exts.as_slice(), builtin("config"))];
+        let hit = |n: &str| pick(langs.iter().copied(), n).is_some();
+        assert!(hit(".env.local") && hit("a.x"));
+        assert!(!hit("env.local") && !hit("other"), "單獨的 * 不算數");
+        // 有副檔名符合的語言優先
+        assert_eq!(language_for_name(".env.json").map(|l| l.name), Some("JSON"));
+    }
+
+    #[test]
+    fn user_language_can_use_css_char_literals_and_embeds() {
+        let lang = |t: &str| {
+            parse_language(&format!("name = A\nextensions = a\n{t}"))
+                .unwrap()
+                .1
+        };
+        let r = kinds(&lang("mode = css"), "p { color: #fff }");
+        assert!(r.contains(&("color".into(), Kind::Function)), "{r:?}");
+        let r = kinds(&lang("char_literals = true"), "f<'a>('x', \"s\")");
+        let strings: Vec<_> = r.iter().filter(|(_, k)| *k == Kind::String).collect();
+        assert_eq!(strings.len(), 2, "{r:?}");
+        let state = |t: &str| highlight_line(&lang(t), "<style>", State::Normal).1;
+        assert_eq!(state("mode = markup"), State::Normal);
+        assert_eq!(
+            state("mode = markup\nembeds = true"),
+            State::Embedded(Embed::Css, Carry::Normal)
+        );
+    }
 
     fn kinds(lang: &Language, line: &str) -> Vec<(String, Kind)> {
         let chars: Vec<char> = line.chars().collect();
@@ -1942,7 +1637,7 @@ mod tests {
         }
         assert_eq!(p(".envrc"), Some("Shell"));
         assert_eq!(p("environment.txt"), None);
-        let r = kinds(&CONFIG, "API_KEY=\"abc\" # note");
+        let r = kinds(builtin("config"), "API_KEY=\"abc\" # note");
         assert!(r.contains(&("API_KEY".into(), Kind::Function)));
         assert!(r.contains(&("\"abc\"".into(), Kind::String)));
         assert!(r.contains(&("# note".into(), Kind::Comment)));
@@ -1950,7 +1645,10 @@ mod tests {
 
     #[test]
     fn rust_tokens() {
-        let r = kinds(&RUST, r#"let x: Vec<u8> = foo("hi", 42); // note"#);
+        let r = kinds(
+            builtin("rust"),
+            r#"let x: Vec<u8> = foo("hi", 42); // note"#,
+        );
         assert!(r.contains(&("let".into(), Kind::Keyword)));
         assert!(r.contains(&("Vec".into(), Kind::Type)));
         assert!(r.contains(&("foo".into(), Kind::Function)));
@@ -1961,20 +1659,20 @@ mod tests {
 
     #[test]
     fn rust_lifetimes_are_not_strings_but_char_literals_are() {
-        let r = kinds(&RUST, "fn f<'a>(x: &'a str) -> char { 'x' }");
+        let r = kinds(builtin("rust"), "fn f<'a>(x: &'a str) -> char { 'x' }");
         assert!(r.contains(&("'x'".into(), Kind::String)));
         assert!(
             !r.iter()
                 .any(|(t, k)| *k == Kind::String && t.contains("'a")),
             "{r:?}"
         );
-        let r = kinds(&RUST, r"let n = '\n'; let s = '\'';");
+        let r = kinds(builtin("rust"), r"let n = '\n'; let s = '\'';");
         assert!(r.contains(&(r"'\n'".into(), Kind::String)));
     }
 
     #[test]
     fn keywords_inside_strings_and_comments_stay_plain() {
-        let r = kinds(&RUST, r#"let s = "fn if"; // for while"#);
+        let r = kinds(builtin("rust"), r#"let s = "fn if"; // for while"#);
         assert_eq!(
             r.iter().filter(|(_, k)| *k == Kind::Keyword).count(),
             1,
@@ -1984,19 +1682,19 @@ mod tests {
 
     #[test]
     fn string_escapes_do_not_end_the_string() {
-        let r = kinds(&RUST, r#"let s = "a\"b"; let t = 1;"#);
+        let r = kinds(builtin("rust"), r#"let s = "a\"b"; let t = 1;"#);
         assert!(r.contains(&(r#""a\"b""#.into(), Kind::String)));
         assert!(r.contains(&("1".into(), Kind::Number)));
     }
 
     #[test]
     fn block_comments_carry_across_lines() {
-        let (spans, st) = highlight_line(&RUST, "x /* start", State::Normal);
+        let (spans, st) = highlight_line(builtin("rust"), "x /* start", State::Normal);
         assert_eq!(st, State::Block);
         assert_eq!(spans, vec![(2..10, Kind::Comment)]);
-        let (spans, st) = highlight_line(&RUST, "still inside", State::Block);
+        let (spans, st) = highlight_line(builtin("rust"), "still inside", State::Block);
         assert_eq!((spans, st), (vec![(0..12, Kind::Comment)], State::Block));
-        let (spans, st) = highlight_line(&RUST, "end */ let", State::Block);
+        let (spans, st) = highlight_line(builtin("rust"), "end */ let", State::Block);
         assert_eq!(st, State::Normal);
         assert_eq!(spans[0], (0..6, Kind::Comment));
         assert!(
@@ -2008,28 +1706,28 @@ mod tests {
 
     #[test]
     fn python_triple_quotes_and_hash_comments() {
-        let (spans, st) = highlight_line(&PYTHON, "x = \"\"\"doc", State::Normal);
+        let (spans, st) = highlight_line(builtin("python"), "x = \"\"\"doc", State::Normal);
         assert_eq!(st, State::Triple('"'));
         assert!(spans.contains(&(4..10, Kind::String)));
-        let (_, st) = highlight_line(&PYTHON, "end\"\"\" + 1", State::Triple('"'));
+        let (_, st) = highlight_line(builtin("python"), "end\"\"\" + 1", State::Triple('"'));
         assert_eq!(st, State::Normal);
-        let r = kinds(&PYTHON, "def f(x): # hi");
+        let r = kinds(builtin("python"), "def f(x): # hi");
         assert!(r.contains(&("def".into(), Kind::Keyword)));
         assert!(r.contains(&("# hi".into(), Kind::Comment)));
     }
 
     #[test]
     fn javascript_template_strings_span_lines() {
-        let (_, st) = highlight_line(&JAVASCRIPT, "const a = `one", State::Normal);
+        let (_, st) = highlight_line(builtin("javascript"), "const a = `one", State::Normal);
         assert_eq!(st, State::InterpStr('`'));
-        let (spans, st) = highlight_line(&JAVASCRIPT, "two` + 3", State::InterpStr('`'));
+        let (spans, st) = highlight_line(builtin("javascript"), "two` + 3", State::InterpStr('`'));
         assert_eq!(st, State::Normal);
         assert_eq!(spans[0], (0..4, Kind::String));
     }
 
     #[test]
     fn template_string_expressions_are_code() {
-        let r = kinds(&JAVASCRIPT, "`a ${x + 1} b`");
+        let r = kinds(builtin("javascript"), "`a ${x + 1} b`");
         assert_eq!(
             r,
             vec![
@@ -2038,7 +1736,7 @@ mod tests {
                 ("} b`".to_string(), Kind::String),
             ]
         );
-        let r = kinds(&JAVASCRIPT, "`${ if (f(a)) { 1 } }` + 2");
+        let r = kinds(builtin("javascript"), "`${ if (f(a)) { 1 } }` + 2");
         assert!(r.contains(&("if".into(), Kind::Keyword)));
         assert!(r.contains(&("f".into(), Kind::Function)), "{r:?}");
         assert!(
@@ -2050,7 +1748,7 @@ mod tests {
     #[test]
     fn expressions_can_hold_strings_and_nested_templates() {
         // 字串裡的 } 不算運算式結尾；巢狀樣板字串也要配對
-        let r = kinds(&JAVASCRIPT, "`${ a ? \"}\" : `y${z}` } tail` + 7");
+        let r = kinds(builtin("javascript"), "`${ a ? \"}\" : `y${z}` } tail` + 7");
         assert!(r.contains(&("\"}\"".into(), Kind::String)), "{r:?}");
         assert!(r.contains(&("7".into(), Kind::Number)), "{r:?}");
         let tail = r
@@ -2062,13 +1760,16 @@ mod tests {
 
     #[test]
     fn expressions_continue_across_lines() {
-        let (spans, st) = highlight_line(&JAVASCRIPT, "const s = `v ${", State::Normal);
+        let (spans, st) = highlight_line(builtin("javascript"), "const s = `v ${", State::Normal);
         assert_eq!(st, State::InterpExpr('`'));
         assert_eq!(spans.last().unwrap().1, Kind::String);
-        let (spans, st) =
-            highlight_line(&JAVASCRIPT, "  foo(1)} end`; let", State::InterpExpr('`'));
+        let (spans, st) = highlight_line(
+            builtin("javascript"),
+            "  foo(1)} end`; let",
+            State::InterpExpr('`'),
+        );
         assert_eq!(st, State::Normal);
-        let r = kinds(&JAVASCRIPT, "foo(1)}"); // 只是確認運算式的 foo 會是函式
+        let r = kinds(builtin("javascript"), "foo(1)}"); // 只是確認運算式的 foo 會是函式
         assert!(r.iter().any(|(t, k)| t == "foo" && *k == Kind::Function));
         assert!(spans.iter().any(|(_, k)| *k == Kind::Function));
         assert!(
@@ -2076,13 +1777,17 @@ mod tests {
             "後面的 let 回到程式碼"
         );
         // 運算式整行都沒結束：維持在運算式裡
-        let (_, st) = highlight_line(&JAVASCRIPT, "  still going", State::InterpExpr('`'));
+        let (_, st) = highlight_line(
+            builtin("javascript"),
+            "  still going",
+            State::InterpExpr('`'),
+        );
         assert_eq!(st, State::InterpExpr('`'));
     }
 
     #[test]
     fn python_fstrings_color_expressions_but_plain_strings_do_not() {
-        let r = kinds(&PYTHON, r#"print(f"n={len(x)} {{lit}}", "{no}")"#);
+        let r = kinds(builtin("python"), r#"print(f"n={len(x)} {{lit}}", "{no}")"#);
         assert!(r.contains(&("len".into(), Kind::Function)), "{r:?}");
         // 沒有 f 前綴的字串、與跳脫的 {{ }}，整段都是字串
         assert!(r.contains(&("\"{no}\"".into(), Kind::String)), "{r:?}");
@@ -2091,24 +1796,24 @@ mod tests {
                 .any(|(t, k)| t.contains("{{lit}}") && *k == Kind::String),
             "{r:?}"
         );
-        let r = kinds(&PYTHON, "x = rf'{a + 1}'");
+        let r = kinds(builtin("python"), "x = rf'{a + 1}'");
         assert!(
             r.contains(&("1".into(), Kind::Number)),
             "rf 前綴也算：{r:?}"
         );
-        let r = kinds(&PYTHON, "x = self'{a + 1}'"); // 前面是識別字：不是前綴
+        let r = kinds(builtin("python"), "x = self'{a + 1}'"); // 前面是識別字：不是前綴
         assert!(!r.contains(&("1".into(), Kind::Number)), "{r:?}");
         // f-string 到行尾沒結束也不會卡在字串狀態
-        let (_, st) = highlight_line(&PYTHON, "x = f\"abc {y", State::Normal);
+        let (_, st) = highlight_line(builtin("python"), "x = f\"abc {y", State::Normal);
         assert_eq!(st, State::InterpExpr('"'));
-        let (_, st) = highlight_line(&PYTHON, "z}\"", State::InterpExpr('"'));
+        let (_, st) = highlight_line(builtin("python"), "z}\"", State::InterpExpr('"'));
         assert_eq!(st, State::Normal);
     }
 
     #[test]
     fn shell_double_quotes_interpolate_single_quotes_do_not() {
         // 雙引號裡 ${…} 的內容是程式碼（if 是關鍵字），單引號整段都是字串
-        let r = kinds(&SHELL, "echo \"${if} x\" '${if}'");
+        let r = kinds(builtin("shell"), "echo \"${if} x\" '${if}'");
         assert_eq!(
             r.iter().filter(|(_, k)| *k == Kind::Keyword).count(),
             1,
@@ -2181,7 +1886,7 @@ mod tests {
 
     #[test]
     fn numbers_need_a_word_boundary() {
-        let r = kinds(&RUST, "let a1 = 0x1F + 3.5 + x2;");
+        let r = kinds(builtin("rust"), "let a1 = 0x1F + 3.5 + x2;");
         assert!(r.contains(&("0x1F".into(), Kind::Number)));
         assert!(r.contains(&("3.5".into(), Kind::Number)));
         assert!(!r.iter().any(|(t, _)| t == "1" || t == "2"), "{r:?}");
@@ -2189,10 +1894,10 @@ mod tests {
 
     #[test]
     fn cjk_text_is_indexed_by_characters_not_bytes() {
-        let r = kinds(&RUST, r#"let 名稱 = "你好"; // 註解"#);
+        let r = kinds(builtin("rust"), r#"let 名稱 = "你好"; // 註解"#);
         assert!(r.contains(&(r#""你好""#.into(), Kind::String)));
         assert!(r.contains(&("// 註解".into(), Kind::Comment)));
-        let ks = kinds_of(&RUST, r#"a "你好" b"#, State::Normal);
+        let ks = kinds_of(builtin("rust"), r#"a "你好" b"#, State::Normal);
         assert_eq!(ks.len(), 8);
         assert_eq!(ks[2], Kind::String);
         assert_eq!(ks[5], Kind::String);
@@ -2201,7 +1906,7 @@ mod tests {
 
     #[test]
     fn sql_is_case_insensitive() {
-        let r = kinds(&SQL, "SeLeCt * From t WHERE x = 1 -- c");
+        let r = kinds(builtin("sql"), "SeLeCt * From t WHERE x = 1 -- c");
         assert_eq!(
             r.iter().filter(|(_, k)| *k == Kind::Keyword).count(),
             3,
@@ -2212,13 +1917,13 @@ mod tests {
 
     #[test]
     fn markup_tags_attributes_and_comments() {
-        let r = kinds(&MARKUP, r#"<div class="a">text</div> <!-- c -->"#);
+        let r = kinds(builtin("html"), r#"<div class="a">text</div> <!-- c -->"#);
         assert!(r.contains(&("<div".into(), Kind::Keyword)));
         assert!(r.contains(&("class".into(), Kind::Function)));
         assert!(r.contains(&("\"a\"".into(), Kind::String)));
         assert!(r.contains(&("</div".into(), Kind::Keyword)));
         assert!(r.contains(&("<!-- c -->".into(), Kind::Comment)));
-        let (_, st) = highlight_line(&MARKUP, "<!-- open", State::Normal);
+        let (_, st) = highlight_line(builtin("html"), "<!-- open", State::Normal);
         assert_eq!(st, State::Block);
     }
 
@@ -2250,7 +1955,7 @@ mod tests {
     fn html_colors_embedded_css_and_javascript() {
         let _registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
         let (r, st) = lines(
-            &MARKUP,
+            builtin("html"),
             "<style>\n  .box { color: #fff; }\n  /* 還沒\n  完 */ p { margin: 0 }\n</style>\n\
              <SCRIPT>\n  const a = `x ${b}\n  y`; // </div>\n  let s = \"<p>\";</Script><b>let</b>",
         );
@@ -2281,16 +1986,16 @@ mod tests {
             "<script src='a.js'></script>",
             "<script src='a.js' />",
         ] {
-            assert_eq!(lines(&MARKUP, text).1, State::Normal, "{text}");
+            assert_eq!(lines(builtin("html"), text).1, State::Normal, "{text}");
         }
-        let (_, st) = lines(&MARKUP, "<script>\n</scripts>");
+        let (_, st) = lines(builtin("html"), "<script>\n</scripts>");
         assert_eq!(st, State::Embedded(Embed::Js, Carry::Normal));
     }
 
     #[test]
     fn script_type_decides_the_embedded_language() {
         let _registry = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
-        let embedded = |text: &str| match lines(&MARKUP, text).1 {
+        let embedded = |text: &str| match lines(builtin("html"), text).1 {
             State::Embedded(e, _) => Some(e),
             _ => None,
         };
@@ -2321,7 +2026,7 @@ mod tests {
     #[test]
     fn css_properties_selectors_and_values() {
         let r = kinds(
-            &CSS,
+            builtin("css"),
             "a:hover, #nav > li.on { color:red; width: calc(1.5em + 50%) }",
         );
         for (text, kind) in [
@@ -2339,15 +2044,15 @@ mod tests {
             assert!(has(&r, text, kind), "{text} {r:?}");
         }
         assert!(!r.iter().any(|(t, _)| t == "red"), "{r:?}");
-        let r = kinds(&CSS, "@media (max-width: 600px) {");
+        let r = kinds(builtin("css"), "@media (max-width: 600px) {");
         assert!(has(&r, "@media", Kind::Keyword), "{r:?}");
         assert!(has(&r, "600px", Kind::Number), "{r:?}");
-        let r = kinds(&CSS, "  --main-color: #1a2b3c !important;");
+        let r = kinds(builtin("css"), "  --main-color: #1a2b3c !important;");
         assert!(has(&r, "--main-color", Kind::Function), "{r:?}");
         assert!(has(&r, "#1a2b3c", Kind::Number), "{r:?}");
         assert!(has(&r, "important", Kind::Keyword), "{r:?}");
         let r = kinds(
-            &CSS,
+            builtin("css"),
             "background: url(data:image/png;base64,AA//B=) no-repeat;",
         );
         assert!(
@@ -2355,51 +2060,55 @@ mod tests {
             "{r:?}"
         );
         // 分行寫的選擇器與值
-        assert!(has(&kinds(&CSS, "h1,"), "h1", Kind::Keyword));
-        assert!(has(&kinds(&CSS, "a:hover,"), "a", Kind::Keyword));
-        assert!(kinds(&CSS, "  Helvetica,").is_empty());
-        assert!(has(&kinds(&CSS, "  #fff 10%,"), "#fff", Kind::Number));
+        assert!(has(&kinds(builtin("css"), "h1,"), "h1", Kind::Keyword));
+        assert!(has(&kinds(builtin("css"), "a:hover,"), "a", Kind::Keyword));
+        assert!(kinds(builtin("css"), "  Helvetica,").is_empty());
+        assert!(has(
+            &kinds(builtin("css"), "  #fff 10%,"),
+            "#fff",
+            Kind::Number
+        ));
     }
 
     #[test]
     fn markdown_headings_fences_and_inline_code() {
         assert_eq!(
-            kinds(&MARKDOWN, "## Title"),
+            kinds(builtin("markdown"), "## Title"),
             vec![("## Title".into(), Kind::Keyword)]
         );
         assert_eq!(
-            kinds(&MARKDOWN, "```rust"),
+            kinds(builtin("markdown"), "```rust"),
             vec![("```rust".into(), Kind::Comment)]
         );
-        let r = kinds(&MARKDOWN, "- use `cargo` now");
+        let r = kinds(builtin("markdown"), "- use `cargo` now");
         assert!(r.contains(&("-".into(), Kind::Keyword)));
         assert!(r.contains(&("`cargo`".into(), Kind::String)));
         assert!(
-            kinds(&MARKDOWN, "#hashtag").is_empty(),
+            kinds(builtin("markdown"), "#hashtag").is_empty(),
             "# 後面沒有空白不是標題"
         );
     }
 
     #[test]
     fn config_files_sections_keys_and_url_hashes() {
-        let r = kinds(&CONFIG, "[package]");
+        let r = kinds(builtin("config"), "[package]");
         assert_eq!(r, vec![("[package]".into(), Kind::Type)]);
-        let r = kinds(&CONFIG, "name = \"x\" # trailing");
+        let r = kinds(builtin("config"), "name = \"x\" # trailing");
         assert!(r.contains(&("name".into(), Kind::Function)));
         assert!(r.contains(&("# trailing".into(), Kind::Comment)));
-        let r = kinds(&CONFIG, "url = http://a/b#frag");
+        let r = kinds(builtin("config"), "url = http://a/b#frag");
         assert!(!r.iter().any(|(_, k)| *k == Kind::Comment), "{r:?}");
         assert_eq!(
-            kinds(&CONFIG, "# whole line"),
+            kinds(builtin("config"), "# whole line"),
             vec![("# whole line".into(), Kind::Comment)]
         );
-        let r = kinds(&CONFIG, "enabled: true");
+        let r = kinds(builtin("config"), "enabled: true");
         assert!(r.contains(&("true".into(), Kind::Keyword)));
     }
 
     #[test]
     fn json_keys_values_and_keywords() {
-        let r = kinds(&JSON, r#"{"a": [1, true, null, "x"]}"#);
+        let r = kinds(builtin("json"), r#"{"a": [1, true, null, "x"]}"#);
         assert_eq!(r.iter().filter(|(_, k)| *k == Kind::String).count(), 2);
         assert_eq!(r.iter().filter(|(_, k)| *k == Kind::Keyword).count(), 2);
         assert!(r.contains(&("1".into(), Kind::Number)));
@@ -2540,11 +2249,7 @@ mod dotfile_tests {
             ".zshenv",
             "zshrc",
         ] {
-            assert_eq!(
-                language_for_name(n).map(|l| l.name),
-                Some(SHELL.name),
-                "{n}"
-            );
+            assert_eq!(language_for_name(n).map(|l| l.name), Some("Shell"), "{n}");
         }
     }
 }

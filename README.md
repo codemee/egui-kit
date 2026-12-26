@@ -14,10 +14,10 @@ FEditor 與 mfm 共用的 egui 模組。
 ## 使用方式
 
 ```toml
-egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
-egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
-egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
-egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.3" }
+egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
+egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
+egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
+egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
 ```
 
 本機同時修改時，在應用程式的 `Cargo.toml` 暫時加上（不要提交）：
@@ -33,6 +33,7 @@ egui-kit-markdown = { path = "../egui-kit/crates/markdown" }
 - **翻譯**：啟動時呼叫 `egui_kit_tr::set_translator(你的查表函式)`；沒接就顯示中文。
 - **翻譯表**：放在各應用程式，用各 crate 的 `STRINGS` 清單檢查有沒有缺漏。
 - **資料夾**：crate 不決定設定檔位置，語言檔與配色檔的資料夾由應用程式傳入。
+- **內建語言**：定義在 [`crates/syntax/languages`](crates/syntax/languages)，和自訂語言檔同一種格式，可以複製一份來改。格式見 `parse_language` 的說明。
 - **語言檔優先順序**：`load_user_languages` 傳入多個資料夾時，前面的優先。
 
 ## egui-kit-markdown
