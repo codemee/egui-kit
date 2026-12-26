@@ -14,10 +14,10 @@ FEditor 與 mfm 共用的 egui 模組。
 ## 使用方式
 
 ```toml
-egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
-egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
-egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
-egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.4" }
+egui-kit-syntax = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.5" }
+egui-kit-scheme = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.5" }
+egui-kit-tr = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.5" }
+egui-kit-markdown = { git = "https://github.com/codemee/egui-kit.git", tag = "v0.2.5" }
 ```
 
 本機同時修改時，在應用程式的 `Cargo.toml` 暫時加上（不要提交）：
